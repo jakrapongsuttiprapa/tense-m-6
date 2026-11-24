@@ -384,6 +384,15 @@ tr:hover td{background:#fafaff}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition:none!important}}
 @media print{.blobs,#sky,.mute,#bigclock{display:none}}
 
+/* per-tense reset picker */
+.rsHead{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px}
+.rsCards{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:6px;max-height:46vh;overflow:auto;padding:2px}
+.rsCard{display:flex;gap:8px;align-items:flex-start;padding:8px 10px;border:1.5px solid #e2e8f0;border-radius:12px;cursor:pointer;background:#fff;font-size:14px;line-height:1.3;transition:.15s}
+.rsCard:has(input:checked){border-color:#f59e0b;background:#fffbeb;box-shadow:0 2px 8px rgba(245,158,11,.18)}
+.rsCard input{margin-top:3px;accent-color:#f59e0b;flex:none}
+.rsCard small{display:block;color:var(--mute);font-size:12px}
+.sc.rc{cursor:pointer}.sc.rc:hover{outline:2px solid #f59e0b;outline-offset:1px}
+
 </style>
 </head>
 <body translate="no">
@@ -752,7 +761,9 @@ async function api(action,data={}){
 }
 function localDB(){const d=LS.get("tm_local_db",{});return Object.assign({devices:{},results:[],pin:OFFLINE_PIN,config:{}},d)}
 function localCfg(db){return Object.assign({},DEFAULT_CFG,db.config||{})}
-function localResetAt(db,s){const r=db.resets||{};return[r.all||"",r["c:"+s.cls]||"",r[s.cls+"|"+s.no]||""].sort().pop()||""}
+function expandStamp(v){const m={};for(let c=1;c<=12;c++){const x=v&&typeof v==="object"?v[c]:v;if(x)m[c]=String(x)}return m}
+function localResets(db,s){const r=db.resets||{},P=[expandStamp(r.all),expandStamp(r["c:"+s.cls]),expandStamp(r[s.cls+"|"+s.no])],o={};for(let c=1;c<=12;c++){const b=P.map(p=>p[c]||"").sort().pop();if(b)o[c]=b}return o}
+function localResetAt(db,s){return Object.values(localResets(db,s)).sort().pop()||""}
 function localSum(results,k){const map={};for(const r of results){const rk=r.cls+"|"+r.no;if(k&&rk!==k)continue;map[rk]=map[rk]||{};const c=r.card-1,m=map[rk][c]||{best:0,attempts:0,last:""};m.best=Math.max(m.best,r.score);m.attempts++;m.last=r.t;map[rk][c]=m}return map}
 function buildLeaderboard(roster,sum){const rows=[];for(const s of roster){const m=sum[s.cls+"|"+s.no]||{};let t=0,d=0,p=0;for(let c=0;c<12;c++){const v=m[c]||m[String(c)];if(v){d++;t+=v.best;if(v.best===30)p++}}if(d)rows.push({cls:s.cls,no:s.no,name:s.name,sum:t,done:d,perfect:p})}
   rows.sort((a,b)=>b.sum-a.sum||b.perfect-a.perfect||a.no-b.no);const byCls={};rows.forEach(r=>{(byCls[r.cls]=byCls[r.cls]||[]);if(byCls[r.cls].length<10)byCls[r.cls].push(r)});return{ok:true,all:rows.slice(0,15),byCls}}
@@ -765,19 +776,20 @@ async function localApi(action,d){
   if(action==="roster")return{ok:true,roster:DEMO_ROSTER};
   if(action==="config")return{ok:true,config:localCfg(db)};
   if(action==="leaderboard")return localCfg(db).leaderboard?buildLeaderboard(DEMO_ROSTER,localSum(db.results,null)):{ok:false,error:"disabled"};
-  if(action==="login"){const s=find();if(!s)return{ok:false,error:"not_found"};const b=bind(s);if(!b.ok)return b;LS.set("tm_local_db",db);const k=stuKey(s);return{ok:true,student:s,progress:localSum(db.results,k)[k]||{},config:localCfg(db),resetAt:localResetAt(db,s)}}
+  if(action==="login"){const s=find();if(!s)return{ok:false,error:"not_found"};const b=bind(s);if(!b.ok)return b;LS.set("tm_local_db",db);const k=stuKey(s);return{ok:true,student:s,progress:localSum(db.results,k)[k]||{},config:localCfg(db),resetAt:localResetAt(db,s),resets:localResets(db,s)}}
   if(action==="submit"){const s=find();if(!s)return{ok:false,error:"not_found"};const b=bind(s);if(!b.ok)return b;const k=stuKey(s);const prev=(localSum(db.results,k)[k]||{})[d.card-1];
     const attempt=(prev?prev.attempts:0)+1;db.results.push({t:nowTH(),cls:s.cls,no:s.no,name:s.name,card:d.card,score:d.score,easy:d.easy,med:d.med,hard:d.hard,sec:d.seconds,attempt,vio:d.violations,code:d.code,ll:d.lifelines||0});LS.set("tm_local_db",db);
-    return{ok:true,attempt,progress:localSum(db.results,k)[k]||{},resetAt:localResetAt(db,s)}}
+    return{ok:true,attempt,progress:localSum(db.results,k)[k]||{},resetAt:localResetAt(db,s),resets:localResets(db,s)}}
   if(action==="checkPin")return{ok:String(d.pin)===String(db.pin)};
   if(String(d.pin)!==String(db.pin))return{ok:false,error:"bad_pin"};
   if(action==="admin")return{ok:true,roster:DEMO_ROSTER,summary:localSum(db.results,null),recent:db.results.slice().reverse(),config:localCfg(db),
     devices:Object.values(db.devices).map(v=>({cls:v.cls,no:v.no,name:v.name,id:String(v.id).slice(0,8),first:v.first,last:v.last,ua:""})),time:nowTH()};
   if(action==="reset"){const sc=d.scope;if(!["student","class","all"].includes(sc)||(sc!=="all"&&!d.cls)||(sc==="student"&&!d.no))return{ok:false,error:"bad_scope"};
-    const m=r=>sc==="all"||(sc==="class"&&r.cls===d.cls)||(sc==="student"&&r.cls===d.cls&&String(r.no)===String(d.no));const st=nowTH()+" #"+Date.now();
-    const keep=db.results.filter(r=>!m(r)),arch=db.results.length-keep.length;db.results=keep;db.resets=db.resets||{};
-    if(sc==="all")db.resets.all=st;else if(sc==="class")db.resets["c:"+d.cls]=st;else db.resets[d.cls+"|"+d.no]=st;
-    let rel=0;if(d.release){for(const k in db.devices){const v=db.devices[k];if(m(v)){delete db.devices[k];rel++}}}LS.set("tm_local_db",db);return{ok:true,archived:arch,released:rel,resetAt:st}}
+    let cards=[...new Set((d.cards||[]).map(Number).filter(x=>x>=1&&x<=12))];if(!cards.length)cards=[1,2,3,4,5,6,7,8,9,10,11,12];
+    const m=r=>sc==="all"||(sc==="class"&&r.cls===d.cls)||(sc==="student"&&r.cls===d.cls&&String(r.no)===String(d.no));const st=new Date().toISOString();
+    const keep=db.results.filter(r=>!(m(r)&&cards.includes(Number(r.card)))),arch=db.results.length-keep.length;db.results=keep;db.resets=db.resets||{};
+    const rk=sc==="all"?"all":sc==="class"?"c:"+d.cls:d.cls+"|"+d.no,cur=expandStamp(db.resets[rk]);cards.forEach(c=>cur[c]=st);db.resets[rk]=cur;
+    let rel=0;if(d.release){for(const k in db.devices){const v=db.devices[k];if(m(v)){delete db.devices[k];rel++}}}LS.set("tm_local_db",db);return{ok:true,archived:arch,released:rel,resetAt:st,cards}}
   if(action==="release"){let n=0;for(const k in db.devices){const v=db.devices[k];if(d.all?(!d.cls||v.cls===d.cls):(v.cls===d.cls&&String(v.no)===String(d.no))){delete db.devices[k];n++}}LS.set("tm_local_db",db);return{ok:true,released:n}}
   if(action==="setPin"){if(!/^\d{4,8}$/.test(String(d.newPin||"")))return{ok:false,error:"pin_format"};db.pin=String(d.newPin);LS.set("tm_local_db",db);return{ok:true}}
   if(action==="setConfig"){const c=Object.assign(localCfg(db),d.config||{});c.cover=safeUrl(c.cover);c.cardImgs=(c.cardImgs||[]).slice(0,12).map(safeUrl);while(c.cardImgs.length<12)c.cardImgs.push("");
@@ -799,11 +811,17 @@ function errText(r){
 /* ===================== STATE ===================== */
 let ROSTER=[],ME=LS.get("tm_session",null),PROG={},Q=null,selCls="",violations=0,CFG=Object.assign({},DEFAULT_CFG,LS.get("tm_cfg",{}));
 function progKey(){return"tm_prog_"+stuKey(ME)}
-function syncReset(r,quiet){if(!ME||!r||!r.resetAt)return false;const key="tm_reset_"+stuKey(ME),seen=LS.get(key,null);if(seen===r.resetAt)return false;
-  LS.set(key,r.resetAt);const pre=stuKey(ME);let had=false;
-  try{for(let i=localStorage.length-1;i>=0;i--){const k=localStorage.key(i);if(k&&(k.startsWith("tm_q_"+pre+"_")||k.startsWith("tm_wrong_"+pre+"_")||k==="tm_stats_"+pre||k==="tm_prog_"+pre)){localStorage.removeItem(k);had=true}}}catch(e){}
-  const pend=LS.get("tm_pending",[]);const keepP=pend.filter(p=>!(p.cls===ME.cls&&String(p.no)===String(ME.no)));if(keepP.length!==pend.length){LS.set("tm_pending",keepP);had=true}
-  PROG={};if(had&&!quiet)setTimeout(()=>toast("🔄 ครูรีเซ็ตคะแนนของเธอแล้ว — เริ่มทำใหม่ได้เลย",4200),300);return had}
+function syncReset(r,quiet,skip){if(!ME||!r)return false;const R=r.resets||(r.resetAt?expandStamp(r.resetAt):null);if(!R)return false;
+  const key="tm_reset_"+stuKey(ME),raw=LS.get(key,null),legacy=typeof raw==="string"?raw:"",seen=raw&&typeof raw==="object"?raw:{},hit=[];
+  for(let c=1;c<=12;c++){const st=R[c];if(!st||seen[c]===st)continue;const old=legacy&&st<=legacy;seen[c]=st;if(!old&&c-1!==skip)hit.push(c-1)}
+  LS.set(key,seen);if(!hit.length)return false;const pre=stuKey(ME);let had=false;
+  try{for(const i of hit)for(const k of["tm_q_"+pre+"_"+i,"tm_wrong_"+pre+"_"+i])if(localStorage.getItem(k)!==null){localStorage.removeItem(k);had=true}
+    const pk="tm_prog_"+pre,pg=LS.get(pk,{})||{};let pc=false;for(const i of hit)if(pg[i]||pg[String(i)]){delete pg[i];delete pg[String(i)];pc=true}if(pc){LS.set(pk,pg);had=true}
+    if(hit.length===12&&localStorage.getItem("tm_stats_"+pre)!==null){localStorage.removeItem("tm_stats_"+pre);had=true}}catch(e){}
+  const pend=LS.get("tm_pending",[]);const keepP=pend.filter(p=>!(p.cls===ME.cls&&String(p.no)===String(ME.no)&&hit.includes(Number(p.card)-1)));if(keepP.length!==pend.length){LS.set("tm_pending",keepP);had=true}
+  for(const i of hit){delete PROG[i];delete PROG[String(i)]}
+  if(had&&!quiet){const msg=hit.length===12?"🔄 ครูรีเซ็ตคะแนนของเธอแล้ว — เริ่มทำใหม่ได้เลย":"🔄 ครูรีเซ็ตคะแนน "+hit.map(i=>TENSES[i].n).join(", ")+" แล้ว — เริ่มทำใหม่ได้เลย";setTimeout(()=>toast(msg,4800),300)}
+  return had}
 function saveProg(p){PROG=p||{};LS.set(progKey(),PROG)}
 function statsKey(){return"tm_stats_"+(ME?stuKey(ME):"x")}
 function getStats(){return Object.assign({maxCombo:0,fast:0,badges:[]},LS.get(statsKey(),{}))}
@@ -923,7 +941,7 @@ if(window.matchMedia&&matchMedia("(hover:hover) and (pointer:fine)").matches){
 }
 $("#logoutBtn").onclick=async()=>{if(await confirmBox("ออกจากระบบ?","เครื่องนี้ยังคงผูกกับชื่อของเธออยู่ (เข้าได้เฉพาะชื่อเดิม)","ออกจากระบบ")){LS.del("tm_session");ME=null;show("scrLogin")}};
 $("#refreshBtn").onclick=async()=>{const r=await api("login",{cls:ME.cls,no:ME.no,name:ME.name,deviceId:deviceId(),ua:navigator.userAgent});
-  if(r.ok){const was=syncReset(r,true);saveProg(r.progress);if(r.config)applyConfig(r.config);openHub();toast(was?"🔄 ครูรีเซ็ตคะแนนของเธอแล้ว — เริ่มทำใหม่ได้เลย":"อัปเดตคะแนนล่าสุดแล้ว ✓")}else{toast(r.error==="network"?"ออฟไลน์ — ใช้คะแนนที่บันทึกในเครื่อง":"ตรวจสอบไม่ผ่าน");if(r.error==="device_locked"||r.error==="device_used"||r.error==="not_found"){LS.del("tm_session");ME=null;show("scrLogin");$("#loginErr").innerHTML=errText(r);$("#loginErr").classList.remove("hidden")}}};
+  if(r.ok){const was=syncReset(r);saveProg(r.progress);if(r.config)applyConfig(r.config);openHub();if(!was)toast("อัปเดตคะแนนล่าสุดแล้ว ✓")}else{toast(r.error==="network"?"ออฟไลน์ — ใช้คะแนนที่บันทึกในเครื่อง":"ตรวจสอบไม่ผ่าน");if(r.error==="device_locked"||r.error==="device_used"||r.error==="not_found"){LS.del("tm_session");ME=null;show("scrLogin");$("#loginErr").innerHTML=errText(r);$("#loginErr").classList.remove("hidden")}}};
 
 /* ---------- study sheet ---------- */
 function openStudy(i){const t=TENSES[i],F=FRAMES[t.f];
@@ -1063,7 +1081,7 @@ async function finish(){
   renderResult(fresh);
   const payload={cls:ME.cls,no:ME.no,name:ME.name,deviceId:deviceId(),ua:navigator.userAgent,card:cardIdx+1,tense:T.n,score,easy:LAST.easy,med:LAST.med,hard:LAST.hard,seconds,violations,code,lifelines:LAST.ll};
   const r=await api("submit",payload);
-  if(r.ok){if(r.resetAt)LS.set("tm_reset_"+stuKey(ME),r.resetAt);LAST.attempt=r.attempt;saveProg(r.progress);$("#rSend").innerHTML="✅ ส่งคะแนนเข้าระบบครูแล้ว · ครั้งที่ "+r.attempt}
+  if(r.ok){syncReset(r,false,cardIdx);LAST.attempt=r.attempt;saveProg(r.progress);$("#rSend").innerHTML="✅ ส่งคะแนนเข้าระบบครูแล้ว · ครั้งที่ "+r.attempt}
   else if(r.error==="network"||r.error==="busy"){const q=LS.get("tm_pending",[]);q.push(payload);LS.set("tm_pending",q);$("#rSend").innerHTML="📡 ยังส่งไม่ได้ (อินเทอร์เน็ต) — เก็บไว้ในเครื่องแล้ว ระบบจะส่งให้อัตโนมัติ"}
   else{$("#rSend").innerHTML="⚠️ "+errText(r)}
 }
@@ -1205,12 +1223,13 @@ function admRender(){
     const rows=admRows();
     let h=`<div class="tbl"><table><tr><th>ชั้น</th><th>เลขที่</th><th class="l">ชื่อ-นามสกุล</th>${TENSES.map((t,i)=>`<th title="${esc(t.n)}">${i+1}<br><span style="font-weight:500;opacity:.7">${t.n.split(" ").map(w=>w[0]).join("")}</span></th>`).join("")}<th>ทำ</th><th>ผ่าน</th><th>รวม/360</th><th>รีเซ็ต</th></tr>`;
     for(const s of rows){const m=(D.summary||{})[s.cls+"|"+s.no]||{};let done=0,sum=0,ps=0;
-      h+=`<tr><td>${esc(s.cls)}</td><td>${s.no}</td><td class="l">${esc(s.name)}</td>`+TENSES.map((t,i)=>{const p=m[i]||m[String(i)];if(!p)return'<td><span class="sc n">–</span></td>';done++;sum+=p.best;if(p.best>=CFG.pass)ps++;return`<td title="ทำ ${p.attempts} ครั้ง · ล่าสุด ${esc(p.last)}"><span class="sc ${p.best>=CFG.pass?"g":p.best>=15?"y":"r"}">${p.best}<small>×${p.attempts}</small></span></td>`}).join("")+`<td><b>${done}/12</b></td><td><b>${ps}/12</b></td><td><b>${sum}</b></td><td><button class="btn ghost sm" data-rs="${esc(s.cls)}|${s.no}" title="รีเซ็ตคะแนนคนนี้" ${done?"":"disabled"}>↺ รีเซ็ต</button></td></tr>`}
+      h+=`<tr><td>${esc(s.cls)}</td><td>${s.no}</td><td class="l">${esc(s.name)}</td>`+TENSES.map((t,i)=>{const p=m[i]||m[String(i)];if(!p)return'<td><span class="sc n">–</span></td>';done++;sum+=p.best;if(p.best>=CFG.pass)ps++;return`<td title="ทำ ${p.attempts} ครั้ง · ล่าสุด ${esc(p.last)} · คลิกเพื่อรีเซ็ต ${esc(t.n)}"><span class="sc rc ${p.best>=CFG.pass?"g":p.best>=15?"y":"r"}" data-rc="${esc(s.cls)}|${s.no}|${i}">${p.best}<small>×${p.attempts}</small></span></td>`}).join("")+`<td><b>${done}/12</b></td><td><b>${ps}/12</b></td><td><b>${sum}</b></td><td><button class="btn ghost sm" data-rs="${esc(s.cls)}|${s.no}" title="รีเซ็ตคะแนนคนนี้" ${done?"":"disabled"}>↺ รีเซ็ต</button></td></tr>`}
     h+=`</table></div><p style="color:var(--mute);font-size:12px;margin-top:8px">ตัวเลข = คะแนนสูงสุด (เต็ม 30) · ×n = จำนวนครั้งที่ทำ · เขียว = ผ่านเกณฑ์ (${CFG.pass}) · เหลือง ≥15 · แดง &lt;15</p>`;
     const clsSel=$("#admCls").value;
-    h=`<div class="toolbar"><button class="btn gold sm" id="rsGroup">↺ รีเซ็ตคะแนน${clsSel?"ทั้งห้อง ม."+esc(clsSel):"ทั้งหมด (ทุกห้อง)"}</button><span style="color:var(--mute);font-size:13px">คะแนนที่รีเซ็ตจะถูกย้ายไปชีท “ผลคะแนน (เก็บถาวร)” ไม่หายถาวร · นักเรียนเริ่มทำใหม่ได้ทันที</span></div>`+h;
+    h=`<div class="toolbar"><button class="btn gold sm" id="rsGroup">↺ รีเซ็ตคะแนน${clsSel?"ทั้งห้อง ม."+esc(clsSel):"ทั้งหมด (ทุกห้อง)"}</button><span style="color:var(--mute);font-size:13px">เลือกรีเซ็ตทั้ง 12 Tense หรือเฉพาะบาง Tense ได้ · คลิกตัวเลขคะแนนในตารางเพื่อรีเซ็ต Tense นั้นของนักเรียนคนนั้น · คะแนนเดิมย้ายไปชีท “ผลคะแนน (เก็บถาวร)” ไม่หายถาวร</span></div>`+h;
     B.innerHTML=rows.length?h:'<p>ยังไม่มีรายชื่อ — ใส่รายชื่อในชีท “รายชื่อนักเรียน”</p>';
     B.querySelectorAll("[data-rs]").forEach(b=>b.onclick=()=>{const[c,n]=b.dataset.rs.split("|");const st=D.roster.find(x=>x.cls===c&&String(x.no)===n);resetDialog("student",c,n,st?st.name:"")});
+    B.querySelectorAll("[data-rc]").forEach(b=>b.onclick=()=>{const[c,n,i]=b.dataset.rc.split("|");const st=D.roster.find(x=>x.cls===c&&String(x.no)===n);resetDialog("student",c,n,st?st.name:"",[Number(i)])});
     const g=$("#rsGroup");if(g)g.onclick=()=>resetDialog(clsSel?"class":"all",clsSel,"","");
   }else if(ADM.tab==="recent"){
     const list=(D.recent||[]).filter(pass);
@@ -1264,19 +1283,28 @@ function admRender(){
   }
 }
 function thumb(u,i){u=safeUrl(u);return u?`<img src="${esc(u)}" data-fb="thumb" alt="">`:String(i+1)}
-function resetDialog(scope,cls,no,name){
+function resetDialog(scope,cls,no,name,pre){
   const who=scope==="student"?`<b>${esc(name)}</b> (ม.${esc(cls)} เลขที่ ${esc(no)})`:scope==="class"?`<b>นักเรียนทุกคนในห้อง ม.${esc(cls)}</b>`:`<b>นักเรียนทุกคนทุกห้อง</b>`;
-  const needType=scope!=="student";
-  const m=modal(`<h3>↺ รีเซ็ตคะแนน</h3><p>ลบคะแนนทั้ง 12 การ์ดของ ${who} ออกจากตารางคะแนน แล้วให้เริ่มทำใหม่ได้<br><small>คะแนนเดิมจะถูกย้ายไปเก็บที่ชีท “ผลคะแนน (เก็บถาวร)” (ดูย้อนหลังได้)</small></p>
+  const needType=scope!=="student",sel=new Set(pre&&pre.length?pre:TENSES.map((_,i)=>i));
+  const D=ADM.data||{},mine=scope==="student"?((D.summary||{})[cls+"|"+no]||{}):null;
+  const chips=TENSES.map((t,i)=>{const p=mine&&(mine[i]||mine[String(i)]);return`<label class="rsCard"><input type="checkbox" data-rcard="${i}" ${sel.has(i)?"checked":""}><span><b>${i+1}</b> ${esc(t.n)}${mine?`<small>${p?p.best+"/30 ×"+p.attempts:"ยังไม่ทำ"}</small>`:""}</span></label>`}).join("");
+  const m=modal(`<h3>↺ รีเซ็ตคะแนน</h3><p style="margin:0 0 10px">ของ ${who}</p>
+    <div class="rsHead"><b>เลือก Tense ที่จะรีเซ็ต</b><span><button class="btn ghost sm" type="button" id="rsAll">เลือกทั้งหมด</button> <button class="btn ghost sm" type="button" id="rsNone">ไม่เลือก</button></span></div>
+    <div class="rsCards">${chips}</div>
+    <p id="rsSum" style="margin:10px 0 4px"></p><p style="margin:0 0 10px"><small>คะแนนเดิมจะถูกย้ายไปเก็บที่ชีท “ผลคะแนน (เก็บถาวร)” (ดูย้อนหลังได้) · Tense ที่ไม่ได้เลือกไม่ถูกแตะต้อง</small></p>
     <label style="display:flex;gap:8px;align-items:center;font-weight:700;margin:0 0 12px"><input type="checkbox" id="rsRel"> ปลดล็อกเครื่องด้วย (ให้เข้าจากเครื่องใหม่ได้)</label>
     ${needType?'<p style="margin:0 0 6px">พิมพ์ <b>RESET</b> เพื่อยืนยัน</p><input class="inp" id="rsTxt" autocomplete="off" placeholder="RESET" style="margin-bottom:12px">':""}
-    <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px"><button class="btn ghost" data-x="0">ยกเลิก</button><button class="btn gold" data-x="1" id="rsGo" ${needType?"disabled":""}>รีเซ็ต</button></div>`);
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px"><button class="btn ghost" data-x="0">ยกเลิก</button><button class="btn gold" data-x="1" id="rsGo" disabled>รีเซ็ต</button></div>`);
   m.dataset.lock="1";
-  if(needType)m.querySelector("#rsTxt").oninput=e=>{m.querySelector("#rsGo").disabled=e.target.value.trim().toUpperCase()!=="RESET"};
+  const boxes=[...m.querySelectorAll("[data-rcard]")],picked=()=>boxes.filter(b=>b.checked).map(b=>Number(b.dataset.rcard)+1);
+  const upd=()=>{const n=picked().length;m.querySelector("#rsSum").innerHTML=n===12?"จะรีเซ็ต <b>ทั้ง 12 Tense</b>":n?`จะรีเซ็ต <b>${n} Tense</b>: ${picked().map(c=>esc(TENSES[c-1].n)).join(", ")}`:'<span style="color:#dc2626">ยังไม่ได้เลือก Tense</span>';
+    const typed=!needType||m.querySelector("#rsTxt").value.trim().toUpperCase()==="RESET";m.querySelector("#rsGo").disabled=!n||!typed;m.querySelector("#rsGo").textContent=n&&n<12?`รีเซ็ต ${n} Tense`:"รีเซ็ต"};
+  boxes.forEach(b=>b.onchange=upd);m.querySelector("#rsAll").onclick=()=>{boxes.forEach(b=>b.checked=true);upd()};m.querySelector("#rsNone").onclick=()=>{boxes.forEach(b=>b.checked=false);upd()};
+  if(needType)m.querySelector("#rsTxt").oninput=upd;upd();
   m.addEventListener("click",async e=>{const b=e.target.closest("[data-x]");if(!b||b.disabled)return;if(b.dataset.x==="0"){m.remove();return}
-    b.disabled=true;b.textContent="กำลังรีเซ็ต…";
-    const r=await api("reset",{pin:ADM.pin,scope,cls,no,release:m.querySelector("#rsRel").checked});m.remove();
-    if(r.ok){toast(`รีเซ็ตแล้ว ✓ ย้ายคะแนน ${r.archived} รายการไปเก็บถาวร`+(r.released?` · ปลดล็อก ${r.released} เครื่อง`:""));SFX.ok();admLoad()}else toast(errText(r).replace(/<[^>]+>/g," "))});
+    const cards=picked();b.disabled=true;b.textContent="กำลังรีเซ็ต…";
+    const r=await api("reset",{pin:ADM.pin,scope,cls,no,cards,release:m.querySelector("#rsRel").checked});m.remove();
+    if(r.ok){toast(`รีเซ็ต${cards.length===12?"ทั้ง 12":" "+cards.length} Tense แล้ว ✓ ย้ายคะแนน ${r.archived} รายการไปเก็บถาวร`+(r.released?` · ปลดล็อก ${r.released} เครื่อง`:""));SFX.ok();admLoad()}else toast(errText(r).replace(/<[^>]+>/g," "))});
 }
 function uaShort(ua){ua=String(ua||"");if(/iPad|Macintosh.*Mobile/.test(ua))return"iPad";if(/iPhone/.test(ua))return"iPhone";if(/CrOS/.test(ua))return"Chromebook";if(/Android/.test(ua))return"Android";if(/Windows/.test(ua))return"Windows";if(/Mac/.test(ua))return"Mac";return ua.slice(0,30)}
 $("#admCsv").onclick=()=>{const D=ADM.data;if(!D)return;const rows=admRows();
